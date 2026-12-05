@@ -19,13 +19,19 @@ MAX_TITLE_LENGTH = 100
 STREAM_CHUNK_SIZE = 200
 STREAM_CHUNK_DELAY = 0.1
 
-MOCK_SITE_URL = 'https://google.com'
-MOCK_DOWNLOAD_URL = f'{MOCK_SITE_URL}?response-content-disposition=attachment'
+MOCK_API_URL = 'http://127.0.0.1:8000/frontend-api'
+MOCK_SITE_URL = f'{MOCK_API_URL}/media/index.html'
+MOCK_DOWNLOAD_URL = f'{MOCK_API_URL}/media/download/index.html'
 MOCK_SCREENSHOT_URL = (
     'https://www.google.com/images/branding/googlelogo/'
     '2x/googlelogo_color_272x92dp.png'
 )
 MOCK_DATETIME = datetime.fromisoformat('2025-06-15T18:29:56+00:00')
+GENERATE_RESPONSE_EXAMPLE = (
+    '<!DOCTYPE html>\n<html lang="ru">\n<head>\n'
+    '    <title>Фан клуб Домино</title>\n</head>\n'
+    '<body>\n    <h1>Фан клуб Домино</h1>\n</body>\n</html>'
+)
 
 
 SiteTitle = Annotated[
@@ -75,7 +81,8 @@ class UserProfile(CamelModel):
 
 
 class CreateSiteRequest(CamelModel):
-    title: SiteTitle = Field(
+    title: SiteTitle | None = Field(
+        default=None,
         description='Название сайта',
         examples=['Фан клуб Домино'],
     )
@@ -128,6 +135,13 @@ class SitesList(CamelModel):
     sites: list[Site] = Field(description='Список сайтов пользователя')
 
 
+class ErrorResponse(CamelModel):
+    detail: str = Field(
+        description='Описание ошибки',
+        examples=['Site not found'],
+    )
+
+
 class StreamingTextResponse(StreamingResponse):
     media_type = 'text/plain'
 
@@ -152,6 +166,20 @@ async def stream_site_html() -> AsyncIterator[str]:
 
 
 api = FastAPI()
+
+
+@api.get('/media/index.html', include_in_schema=False)
+async def media_site_page() -> FileResponse:
+    return FileResponse(SITE_STUB_PATH, media_type='text/html')
+
+
+@api.get('/media/download/index.html', include_in_schema=False)
+async def media_site_download() -> FileResponse:
+    return FileResponse(
+        SITE_STUB_PATH,
+        media_type='text/html',
+        filename='index.html',
+    )
 
 
 @api.get(
@@ -194,17 +222,32 @@ async def get_my_sites() -> SitesList:
 @api.post(
     '/sites/{site_id}/generate',
     response_class=StreamingTextResponse,
+    responses={
+        200: {
+            'description': 'Successful Response',
+            'content': {
+                'text/plain': {
+                    'schema': {'type': 'string'},
+                    'example': GENERATE_RESPONSE_EXAMPLE,
+                },
+            },
+        },
+    },
     tags=['Sites'],
     summary='Сгенерировать HTML-код сайта',
     description='Код сайта будет транслироваться стримом по мере генерации.',
 )
-async def generate_site(site_id: int, payload: GenerateSiteRequest):
+async def generate_site(
+    site_id: int,
+    payload: GenerateSiteRequest | None = None,
+):
     return StreamingTextResponse(stream_site_html())
 
 
 @api.get(
     '/sites/{site_id}',
     response_model=Site,
+    responses={404: {'model': ErrorResponse, 'description': 'Сайт не найден'}},
     tags=['Sites'],
     summary='Получить данные сайта',
 )
