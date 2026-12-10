@@ -7,6 +7,8 @@ class DeepSeekSettings(BaseModel):
 
     api_key: SecretStr
     max_connections: PositiveInt | None = None
+    base_url: str = 'https://api.deepseek.com/v1'
+    model: str = 'deepseek-chat'
 
 
 class UnsplashSettings(BaseModel):
