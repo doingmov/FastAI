@@ -7,6 +7,7 @@ class DeepSeekSettings(BaseModel):
 
     api_key: SecretStr
     max_connections: PositiveInt | None = None
+    timeout: PositiveInt | None = None
     base_url: str = 'https://api.deepseek.com/v1'
     model: str = 'deepseek-chat'
 
@@ -24,12 +25,13 @@ class Settings(BaseSettings):
         env_file='.env',
         env_file_encoding='utf-8',
         env_nested_delimiter='__',
-        extra='ignore',
+        env_ignore_empty=True,
+        extra='forbid',
     )
 
     debug: bool = False
-    deepseek: DeepSeekSettings | None = None
-    unsplash: UnsplashSettings | None = None
+    deepseek: DeepSeekSettings
+    unsplash: UnsplashSettings
 
 
 def get_settings() -> Settings:

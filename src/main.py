@@ -1,23 +1,30 @@
-import asyncio
+import sys
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI
+import anyio
+import httpx
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from html_page_generator import AsyncDeepseekClient, AsyncUnsplashClient
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
+
+from env_settings import get_settings
+from site_generation import SiteGenerationError, start_site_generation
 
 SRC_DIR = Path(__file__).resolve().parent
 BASE_DIR = SRC_DIR.parent
 FRONTEND_DIR = BASE_DIR / 'frontend'
-SITE_STUB_PATH = SRC_DIR / 'site_stub.html'
+MEDIA_DIR = BASE_DIR / 'media'
+MEDIA_PATH = MEDIA_DIR / 'index.html'
+NO_CACHE_HEADERS = {'Cache-Control': 'no-cache'}
 
 MAX_TITLE_LENGTH = 100
-STREAM_CHUNK_SIZE = 200
-STREAM_CHUNK_DELAY = 0.1
 
 MOCK_API_URL = 'http://127.0.0.1:8000/frontend-api'
 MOCK_SITE_URL = f'{MOCK_API_URL}/media/index.html'
@@ -158,11 +165,15 @@ MOCK_SITE = Site(
 )
 
 
-async def stream_site_html() -> AsyncIterator[str]:
-    html = SITE_STUB_PATH.read_text(encoding='utf-8')
-    for start in range(0, len(html), STREAM_CHUNK_SIZE):
-        yield html[start:start + STREAM_CHUNK_SIZE]
-        await asyncio.sleep(STREAM_CHUNK_DELAY)
+def httpx_options(settings: BaseModel) -> dict[str, object]:
+    options: dict[str, object] = {}
+    if settings.timeout is not None:
+        options['timeout'] = settings.timeout
+    if settings.max_connections is not None:
+        options['limits'] = httpx.Limits(
+            max_connections=settings.max_connections,
+        )
+    return options
 
 
 api = FastAPI()
@@ -170,15 +181,20 @@ api = FastAPI()
 
 @api.get('/media/index.html', include_in_schema=False)
 async def media_site_page() -> FileResponse:
-    return FileResponse(SITE_STUB_PATH, media_type='text/html')
+    return FileResponse(
+        MEDIA_PATH,
+        media_type='text/html',
+        headers=NO_CACHE_HEADERS,
+    )
 
 
 @api.get('/media/download/index.html', include_in_schema=False)
 async def media_site_download() -> FileResponse:
     return FileResponse(
-        SITE_STUB_PATH,
+        MEDIA_PATH,
         media_type='text/html',
         filename='index.html',
+        headers=NO_CACHE_HEADERS,
     )
 
 
@@ -232,16 +248,35 @@ async def get_my_sites() -> SitesList:
                 },
             },
         },
+        502: {'model': ErrorResponse, 'description': 'Ошибка сервиса ИИ'},
+        504: {'model': ErrorResponse, 'description': 'Сервис ИИ не ответил'},
     },
     tags=['Sites'],
     summary='Сгенерировать HTML-код сайта',
     description='Код сайта будет транслироваться стримом по мере генерации.',
 )
 async def generate_site(
+    request: Request,
     site_id: int,
     payload: GenerateSiteRequest | None = None,
 ):
-    return StreamingTextResponse(stream_site_html())
+    if payload is None:
+        raise HTTPException(status_code=422, detail='Не указан prompt')
+    state = request.app.state
+    try:
+        chunks = await start_site_generation(
+            state.task_group,
+            payload.prompt,
+            debug=state.settings.debug,
+            output_path=MEDIA_PATH,
+        )
+    except SiteGenerationError as error:
+        status_code = 504 if error.is_timeout else 502
+        raise HTTPException(
+            status_code=status_code,
+            detail=str(error),
+        ) from error
+    return StreamingTextResponse(chunks)
 
 
 @api.get(
@@ -255,7 +290,33 @@ async def get_site(site_id: int) -> Site:
     return MOCK_SITE
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    settings = get_settings()
+    print(settings.model_dump_json(indent=2), flush=True)
+    MEDIA_DIR.mkdir(exist_ok=True)
+    async with (
+        AsyncUnsplashClient.setup(
+            settings.unsplash.api_key,
+            **httpx_options(settings.unsplash),
+        ),
+        AsyncDeepseekClient.setup(
+            settings.deepseek.api_key,
+            settings.deepseek.base_url,
+            settings.deepseek.model,
+            **httpx_options(settings.deepseek),
+        ),
+        anyio.create_task_group() as task_group,
+    ):
+        for application in (app, api):
+            application.state.settings = settings
+            application.state.task_group = task_group
+        yield
+        task_group.cancel_scope.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
 app.mount('/frontend-api', api)
 
 

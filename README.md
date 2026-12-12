@@ -73,28 +73,33 @@ $ fastapi dev src/main.py
 
 ## Переменные окружения
 
-Секретные значения (токены, ключи API) хранятся в файле `.env` в корне репозитория. Этот файл не должен попадать в git.
+Настройки читаются из переменных окружения и файла `.env`.
 
-1. Создайте файл `.env` в корне проекта:
-
-```shell
-$ touch .env
-```
-
-2. Убедитесь, что `.env` игнорируется git:
+1. Скопируйте шаблон и откройте `.env` для редактирования:
 
 ```shell
-$ git check-ignore -v .env
+$ cp example.env .env
 ```
 
-3. Убедитесь, что `.env` не попадает в коммит: в выводе `git status` этого файла быть не должно.
+2. Впишите значения `DEEPSEEK__API_KEY` и `UNSPLASH__API_KEY`.
+
+> **Важно.** Файл `.env` должен быть в `.gitignore` и не попадать в коммиты.
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `DEBUG` | Режим отладки (`true`/`false`) | `false` |
-| `DEEPSEEK__API_KEY` | Токен API DeepSeek (обязателен, если указана любая настройка группы) | нет |
-| `DEEPSEEK__MAX_CONNECTIONS` | Лимит соединений с DeepSeek, целое больше 0 | не ограничен |
-| `UNSPLASH__API_KEY` | Access Key приложения Unsplash | нет |
-| `UNSPLASH__MAX_CONNECTIONS` | Лимит соединений с Unsplash, целое больше 0 | не ограничен |
-| `UNSPLASH__TIMEOUT` | Таймаут запросов к Unsplash в секундах, целое больше 0 | не задан |
+| `DEBUG` | Режим отладки: ответ нейросети дублируется в терминал | `false` |
+| `DEEPSEEK__API_KEY` | Токен API DeepSeek или совместимого сервиса (обязательно) | нет |
+| `DEEPSEEK__BASE_URL` | Адрес API | `https://api.deepseek.com/v1` |
+| `DEEPSEEK__MODEL` | Модель | `deepseek-chat` |
+| `DEEPSEEK__MAX_CONNECTIONS` | Лимит соединений | не ограничен |
+| `DEEPSEEK__TIMEOUT` | Таймаут в секундах | не задан |
+| `UNSPLASH__API_KEY` | Access Key приложения Unsplash (обязательно) | нет |
+| `UNSPLASH__MAX_CONNECTIONS` | Лимит соединений | не ограничен |
+| `UNSPLASH__TIMEOUT` | Таймаут в секундах | не задан |
+
+### Где взять значения
+
+- **DeepSeek:** [документация и цены API](https://api-docs.deepseek.com/quick_start/pricing).
+- **VseGPT** (альтернатива): ключ на [странице API](https://vsegpt.ru/User/API), `DEEPSEEK__BASE_URL=https://api.vsegpt.ru/v1`, `DEEPSEEK__MODEL=deepseek/deepseek-chat`, баланс пополняется [здесь](https://vsegpt.ru/User/Money).
+- **Unsplash:** [регистрация разработчика](https://unsplash.com/documentation#creating-a-developer-account), затем [создайте приложение](https://unsplash.com/oauth/applications) и скопируйте `Access Key`.
 
