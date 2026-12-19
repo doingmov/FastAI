@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, PositiveInt, SecretStr
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +35,17 @@ class S3Settings(BaseModel):
     max_connections: PositiveInt | None = None
 
 
+class GotenbergSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str
+    max_connections: PositiveInt = 5
+    timeout: PositiveInt = 10
+    width: PositiveInt = 1000
+    format: Literal["jpeg", "png", "webp"] = "png"
+    wait_delay: PositiveInt = 8
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -46,6 +59,7 @@ class Settings(BaseSettings):
     deepseek: DeepSeekSettings
     unsplash: UnsplashSettings
     s3: S3Settings
+    gotenberg: GotenbergSettings = Field(default_factory=GotenbergSettings)
 
 
 def get_settings() -> Settings:

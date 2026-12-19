@@ -11,13 +11,20 @@ from aiobotocore.config import AioConfig
 from env_settings import S3Settings, get_settings
 
 HTML_KEY = "index.html"
-SCREENSHOT_KEY = "index.png"
 
 CONTENT_TYPES = {
     ".html": "text/html",
     ".png": "image/png",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
 }
+
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
+
+
+def get_screenshot_key(image_format: str) -> str:
+    return f"index.{image_format}"
 
 
 def get_content_type(key: str) -> str:
