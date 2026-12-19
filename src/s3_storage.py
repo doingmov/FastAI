@@ -1,62 +1,112 @@
+import argparse
 import asyncio
-from pathlib import Path
-from urllib.parse import quote
+from contextlib import AbstractAsyncContextManager
+from pathlib import Path, PurePath
+from typing import Any
+from urllib.parse import quote, urlencode
 
 import aioboto3
-from botocore.config import Config
+from aiobotocore.config import AioConfig
 
-from src.env_settings import get_settings
+from env_settings import S3Settings, get_settings
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-HTML_PATH = BASE_DIR / "media" / "index.html"
-OBJECT_NAME = "index.html"
+HTML_KEY = "index.html"
+SCREENSHOT_KEY = "index.png"
+
+CONTENT_TYPES = {
+    ".html": "text/html",
+    ".png": "image/png",
+}
+DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 
-async def upload_html() -> None:
-    settings = get_settings()
-    session = aioboto3.Session()
+def get_content_type(key: str) -> str:
+    suffix = PurePath(key).suffix.lower()
+    return CONTENT_TYPES.get(suffix, DEFAULT_CONTENT_TYPE)
 
-    if not HTML_PATH.exists():
-        raise FileNotFoundError(f"Файл не найден: {HTML_PATH}")
 
-    async with session.client(
+def get_public_url(
+    settings: S3Settings,
+    key: str,
+    *,
+    download: bool = False,
+) -> str:
+    endpoint_url = settings.endpoint_url.rstrip("/")
+    url = f"{endpoint_url}/{settings.bucket_name}/{quote(key)}"
+    if not download:
+        return url
+    query = urlencode(
+        {"response-content-disposition": "attachment"},
+        quote_via=quote,
+    )
+    return f"{url}?{query}"
+
+
+def create_s3_client(
+    settings: S3Settings,
+) -> AbstractAsyncContextManager[Any]:
+    config_options: dict[str, Any] = {
+        "signature_version": "s3v4",
+        "s3": {"addressing_style": "path"},
+    }
+    optional_options = {
+        "connect_timeout": settings.connect_timeout,
+        "read_timeout": settings.read_timeout,
+        "max_pool_connections": settings.max_connections,
+    }
+    config_options.update(
+        {k: v for k, v in optional_options.items() if v is not None},
+    )
+    return aioboto3.Session().client(
         "s3",
-        endpoint_url=settings.s3.endpoint_url,
-        aws_access_key_id=(settings.s3.aws_access_key.get_secret_value()),
-        aws_secret_access_key=(settings.s3.aws_secret_key.get_secret_value()),
-        region_name=settings.s3.region_name,
-        config=Config(
-            signature_version="s3v4",
-            s3={"addressing_style": "path"},
-        ),
-    ) as s3:
-        with HTML_PATH.open("rb") as html_file:
-            await s3.put_object(
-                Bucket=settings.s3.bucket_name,
-                Key=OBJECT_NAME,
-                Body=html_file.read(),
-                ContentType="text/html",
-                ContentDisposition="inline",
-            )
+        endpoint_url=settings.endpoint_url,
+        aws_access_key_id=settings.aws_access_key.get_secret_value(),
+        aws_secret_access_key=settings.aws_secret_key.get_secret_value(),
+        region_name=settings.region_name,
+        config=AioConfig(**config_options),
+    )
 
-        print("HTML-файл успешно загружен!")
 
-        public_url = f"{settings.s3.endpoint_url}/{settings.s3.bucket_name}/{quote(OBJECT_NAME)}"
+async def upload_object(
+    client: Any,
+    bucket: str,
+    key: str,
+    body: bytes,
+) -> None:
+    await client.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=body,
+        ContentType=get_content_type(key),
+        ContentDisposition="inline",
+        CacheControl="no-cache",
+    )
 
-        print(f"Публичная ссылка: {public_url}")
 
-        download_url = await s3.generate_presigned_url(
-            "get_object",
-            Params={
-                "Bucket": settings.s3.bucket_name,
-                "Key": OBJECT_NAME,
-                "ResponseContentDisposition": ('attachment; filename="index.html"'),
-            },
-            ExpiresIn=3600,
-        )
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Загрузить файл в бакет S3")
+    parser.add_argument("path", type=Path, help="Путь к файлу на диске")
+    parser.add_argument(
+        "--key",
+        help="Имя файла в бакете (по умолчанию имя исходного файла)",
+    )
+    return parser.parse_args()
 
-        print(f"Ссылка для скачивания: {download_url}")
+
+async def upload_file_from_cli() -> None:
+    args = parse_args()
+    if not args.path.exists():
+        raise FileNotFoundError(f"Файл не найден: {args.path}")
+    key = args.key or args.path.name
+    settings = get_settings().s3
+    body = args.path.read_bytes()
+    async with create_s3_client(settings) as client:
+        await upload_object(client, settings.bucket_name, key, body)
+    print("Файл загружен. Откройте в браузере:")
+    print(get_public_url(settings, key))
+    print("Ссылка для скачивания:")
+    print(get_public_url(settings, key, download=True))
 
 
 if __name__ == "__main__":
-    asyncio.run(upload_html())
+    asyncio.run(upload_file_from_cli())

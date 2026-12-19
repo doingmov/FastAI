@@ -14,25 +14,26 @@ from html_page_generator import AsyncDeepseekClient, AsyncUnsplashClient
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
-from env_settings import get_settings
+from env_settings import S3Settings, get_settings
+from s3_storage import (
+    HTML_KEY,
+    SCREENSHOT_KEY,
+    create_s3_client,
+    get_public_url,
+)
 from site_generation import SiteGenerationError, start_site_generation
 
 SRC_DIR = Path(__file__).resolve().parent
 BASE_DIR = SRC_DIR.parent
 FRONTEND_DIR = BASE_DIR / 'frontend'
-MEDIA_DIR = BASE_DIR / 'media'
-MEDIA_PATH = MEDIA_DIR / 'index.html'
-NO_CACHE_HEADERS = {'Cache-Control': 'no-cache'}
 
 MAX_TITLE_LENGTH = 100
 
-MOCK_API_URL = 'http://127.0.0.1:8000/frontend-api'
-MOCK_SITE_URL = f'{MOCK_API_URL}/media/index.html'
-MOCK_DOWNLOAD_URL = f'{MOCK_API_URL}/media/download/index.html'
-MOCK_SCREENSHOT_URL = (
-    'https://www.google.com/images/branding/googlelogo/'
-    '2x/googlelogo_color_272x92dp.png'
+EXAMPLE_HTML_URL = 'http://127.0.0.1:9000/fastai/index.html'
+EXAMPLE_DOWNLOAD_URL = (
+    f'{EXAMPLE_HTML_URL}?response-content-disposition=attachment'
 )
+EXAMPLE_SCREENSHOT_URL = 'http://127.0.0.1:9000/fastai/index.png'
 MOCK_DATETIME = datetime.fromisoformat('2025-06-15T18:29:56+00:00')
 GENERATE_RESPONSE_EXAMPLE = (
     '<!DOCTYPE html>\n<html lang="ru">\n<head>\n'
@@ -118,15 +119,15 @@ class Site(CamelModel):
     )
     html_code_url: str = Field(
         description='Ссылка для просмотра HTML-кода сайта',
-        examples=[MOCK_SITE_URL],
+        examples=[EXAMPLE_HTML_URL],
     )
     html_code_download_url: str = Field(
         description='Ссылка для скачивания HTML-кода сайта',
-        examples=[MOCK_DOWNLOAD_URL],
+        examples=[EXAMPLE_DOWNLOAD_URL],
     )
     screenshot_url: str = Field(
         description='Ссылка на скриншот сайта',
-        examples=[MOCK_SCREENSHOT_URL],
+        examples=[EXAMPLE_SCREENSHOT_URL],
     )
     created_at: datetime = Field(
         description='Дата и время создания сайта',
@@ -153,16 +154,21 @@ class StreamingTextResponse(StreamingResponse):
     media_type = 'text/plain'
 
 
-MOCK_SITE = Site(
-    id=1,
-    title='Фан клуб Домино',
-    prompt='Сайт любителей играть в домино',
-    html_code_url=MOCK_SITE_URL,
-    html_code_download_url=MOCK_DOWNLOAD_URL,
-    screenshot_url=MOCK_SCREENSHOT_URL,
-    created_at=MOCK_DATETIME,
-    updated_at=MOCK_DATETIME,
-)
+def build_mock_site(settings: S3Settings) -> Site:
+    return Site(
+        id=1,
+        title='Фан клуб Домино',
+        prompt='Сайт любителей играть в домино',
+        html_code_url=get_public_url(settings, HTML_KEY),
+        html_code_download_url=get_public_url(
+            settings,
+            HTML_KEY,
+            download=True,
+        ),
+        screenshot_url=get_public_url(settings, SCREENSHOT_KEY),
+        created_at=MOCK_DATETIME,
+        updated_at=MOCK_DATETIME,
+    )
 
 
 def httpx_options(settings: BaseModel) -> dict[str, object]:
@@ -177,25 +183,6 @@ def httpx_options(settings: BaseModel) -> dict[str, object]:
 
 
 api = FastAPI()
-
-
-@api.get('/media/index.html', include_in_schema=False)
-async def media_site_page() -> FileResponse:
-    return FileResponse(
-        MEDIA_PATH,
-        media_type='text/html',
-        headers=NO_CACHE_HEADERS,
-    )
-
-
-@api.get('/media/download/index.html', include_in_schema=False)
-async def media_site_download() -> FileResponse:
-    return FileResponse(
-        MEDIA_PATH,
-        media_type='text/html',
-        filename='index.html',
-        headers=NO_CACHE_HEADERS,
-    )
 
 
 @api.get(
@@ -221,8 +208,8 @@ async def get_me() -> UserProfile:
     tags=['Sites'],
     summary='Создать сайт',
 )
-async def create_site(payload: CreateSiteRequest) -> Site:
-    return MOCK_SITE
+async def create_site(request: Request, payload: CreateSiteRequest) -> Site:
+    return build_mock_site(request.app.state.settings.s3)
 
 
 @api.get(
@@ -231,8 +218,8 @@ async def create_site(payload: CreateSiteRequest) -> Site:
     tags=['Sites'],
     summary='Получить список сайтов пользователя',
 )
-async def get_my_sites() -> SitesList:
-    return SitesList(sites=[MOCK_SITE])
+async def get_my_sites(request: Request) -> SitesList:
+    return SitesList(sites=[build_mock_site(request.app.state.settings.s3)])
 
 
 @api.post(
@@ -268,7 +255,8 @@ async def generate_site(
             state.task_group,
             payload.prompt,
             debug=state.settings.debug,
-            output_path=MEDIA_PATH,
+            s3_client=state.s3_client,
+            bucket=state.settings.s3.bucket_name,
         )
     except SiteGenerationError as error:
         status_code = 504 if error.is_timeout else 502
@@ -286,8 +274,8 @@ async def generate_site(
     tags=['Sites'],
     summary='Получить данные сайта',
 )
-async def get_site(site_id: int) -> Site:
-    return MOCK_SITE
+async def get_site(request: Request, site_id: int) -> Site:
+    return build_mock_site(request.app.state.settings.s3)
 
 
 @asynccontextmanager
@@ -295,7 +283,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     settings = get_settings()
     print(settings.model_dump_json(indent=2), flush=True)
-    MEDIA_DIR.mkdir(exist_ok=True)
     async with (
         AsyncUnsplashClient.setup(
             settings.unsplash.api_key,
@@ -307,10 +294,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.deepseek.model,
             **httpx_options(settings.deepseek),
         ),
+        create_s3_client(settings.s3) as s3_client,
         anyio.create_task_group() as task_group,
     ):
         for application in (app, api):
             application.state.settings = settings
+            application.state.s3_client = s3_client
             application.state.task_group = task_group
         yield
         task_group.cancel_scope.cancel()

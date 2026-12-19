@@ -2,7 +2,7 @@ import logging
 import math
 from collections.abc import AsyncIterator
 from functools import partial
-from pathlib import Path
+from typing import Any
 
 import anyio
 import httpx
@@ -12,6 +12,8 @@ from anyio.streams.memory import (
     MemoryObjectSendStream,
 )
 from html_page_generator import AsyncPageGenerator, PageGeneratorError
+
+from s3_storage import HTML_KEY, upload_object
 
 logger = logging.getLogger('uvicorn.error')
 
@@ -33,7 +35,6 @@ def is_timeout_error(error: BaseException | None) -> bool:
 
 
 class ChunkPublisher:
-
     def __init__(self, sender: MemoryObjectSendStream[StreamItem]) -> None:
         self._sender = sender
         self._client_connected = True
@@ -51,12 +52,6 @@ class ChunkPublisher:
 def echo(text: str, *, debug: bool) -> None:
     if debug:
         print(text, end='', flush=True)
-
-
-async def save_html(path: Path, html_code: str) -> None:
-    temp_path = anyio.Path(path.with_suffix('.tmp'))
-    await temp_path.write_bytes(html_code.encode('utf-8'))
-    await temp_path.replace(path)
 
 
 async def generate_html(
@@ -83,14 +78,20 @@ async def run_generation(
     sender: MemoryObjectSendStream[StreamItem],
     *,
     debug: bool,
-    output_path: Path,
+    s3_client: Any,
+    bucket: str,
 ) -> None:
     publisher = ChunkPublisher(sender)
     async with sender:
         try:
             html_code = await generate_html(prompt, publisher, debug=debug)
             with anyio.CancelScope(shield=True):
-                await save_html(output_path, html_code)
+                await upload_object(
+                    s3_client,
+                    bucket,
+                    HTML_KEY,
+                    html_code.encode('utf-8'),
+                )
         except Exception as error:
             logger.exception('Не удалось сгенерировать сайт')
             is_timeout = is_timeout_error(error)
@@ -103,7 +104,7 @@ async def run_generation(
                 SiteGenerationError(message, is_timeout=is_timeout),
             )
         else:
-            logger.info('Сайт сохранён: %s', output_path)
+            logger.info('Сайт загружен в бакет: %s/%s', bucket, HTML_KEY)
 
 
 async def receive_first_item(
@@ -141,7 +142,8 @@ async def start_site_generation(
     prompt: str,
     *,
     debug: bool,
-    output_path: Path,
+    s3_client: Any,
+    bucket: str,
 ) -> AsyncIterator[str]:
     sender, receiver = anyio.create_memory_object_stream[StreamItem](
         max_buffer_size=math.inf,
@@ -152,7 +154,8 @@ async def start_site_generation(
             prompt,
             sender,
             debug=debug,
-            output_path=output_path,
+            s3_client=s3_client,
+            bucket=bucket,
         ),
     )
     first_chunk = await receive_first_item(receiver)

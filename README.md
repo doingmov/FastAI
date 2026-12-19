@@ -85,17 +85,53 @@ $ cp example.env .env
 
 > **Важно.** Файл `.env` должен быть в `.gitignore` и не попадать в коммиты.
 
-| Переменная | Назначение | По умолчанию |
-|---|---|---|
-| `DEBUG` | Режим отладки: ответ нейросети дублируется в терминал | `false` |
-| `DEEPSEEK__API_KEY` | Токен API DeepSeek или совместимого сервиса (обязательно) | нет |
-| `DEEPSEEK__BASE_URL` | Адрес API | `https://api.deepseek.com/v1` |
-| `DEEPSEEK__MODEL` | Модель | `deepseek-chat` |
-| `DEEPSEEK__MAX_CONNECTIONS` | Лимит соединений | не ограничен |
-| `DEEPSEEK__TIMEOUT` | Таймаут в секундах | не задан |
-| `UNSPLASH__API_KEY` | Access Key приложения Unsplash (обязательно) | нет |
-| `UNSPLASH__MAX_CONNECTIONS` | Лимит соединений | не ограничен |
-| `UNSPLASH__TIMEOUT` | Таймаут в секундах | не задан |
+| Переменная | Назначение | Обязательная | По умолчанию |
+|---|---|---|---|
+| `DEBUG` | Режим отладки: ответ нейросети дублируется в терминал | нет | `false` |
+| `DEEPSEEK__API_KEY` | Токен API DeepSeek или совместимого сервиса | да | нет |
+| `DEEPSEEK__BASE_URL` | Адрес API | нет | `https://api.deepseek.com/v1` |
+| `DEEPSEEK__MODEL` | Модель | нет | `deepseek-chat` |
+| `DEEPSEEK__MAX_CONNECTIONS` | Лимит соединений, целое больше 0 | нет | не ограничен |
+| `DEEPSEEK__TIMEOUT` | Таймаут в секундах, целое больше 0 | нет | не задан |
+| `UNSPLASH__API_KEY` | Access Key приложения Unsplash | да | нет |
+| `UNSPLASH__MAX_CONNECTIONS` | Лимит соединений, целое больше 0 | нет | не ограничен |
+| `UNSPLASH__TIMEOUT` | Таймаут в секундах, целое больше 0 | нет | не задан |
+| `S3__ENDPOINT_URL` | Адрес API хранилища | да | нет |
+| `S3__AWS_ACCESS_KEY` | Логин хранилища (секретное значение) | да | нет |
+| `S3__AWS_SECRET_KEY` | Пароль хранилища (секретное значение) | да | нет |
+| `S3__BUCKET_NAME` | Имя бакета | да | нет |
+| `S3__REGION_NAME` | Регион | нет | `us-east-1` |
+| `S3__CONNECT_TIMEOUT` | Таймаут подключения, секунды | нет | 60 |
+| `S3__READ_TIMEOUT` | Таймаут чтения, секунды | нет | 60 |
+| `S3__MAX_CONNECTIONS` | Лимит одновременных подключений | нет | 10 |
+
+### Настройки хранилища S3
+
+Сайты и их скриншоты хранятся в S3-совместимом хранилище (MinIO). Настройки собраны в группу `S3` и задаются в файле `.env`. Имя группы и поля разделяются двойным подчёркиванием.
+
+- `S3__ENDPOINT_URL`: адрес API хранилища, например `http://127.0.0.1:9000`;
+- `S3__AWS_ACCESS_KEY` и `S3__AWS_SECRET_KEY`: логин и пароль (в MinIO это `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`). Секретные значения, в логах скрыты;
+- `S3__BUCKET_NAME`: имя бакета. Бакет должен быть публичным (для чтения);
+- `S3__REGION_NAME`: регион, для локального MinIO менять не нужно;
+- `S3__CONNECT_TIMEOUT`, `S3__READ_TIMEOUT`: таймауты подключения и чтения в секундах;
+- `S3__MAX_CONNECTIONS`: лимит одновременных подключений.
+
+Обязательные переменные: `S3__ENDPOINT_URL`, `S3__AWS_ACCESS_KEY`, `S3__AWS_SECRET_KEY`, `S3__BUCKET_NAME`. Остальные необязательные.
+
+Пример:
+
+```
+S3__ENDPOINT_URL=http://127.0.0.1:9000
+S3__AWS_ACCESS_KEY=admin
+S3__AWS_SECRET_KEY=пароль-хранилища
+S3__BUCKET_NAME=fastai
+S3__CONNECT_TIMEOUT=5
+S3__READ_TIMEOUT=30
+S3__MAX_CONNECTIONS=10
+```
+
+Шаблон со всеми переменными лежит в `example.env`. Подробнее, как поднять хранилище локально, см. [CONTRIBUTING.md](./CONTRIBUTING.md#хранилище-файлов-s3).
+
 
 ### Где взять значения
 
