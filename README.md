@@ -1,6 +1,8 @@
 # FastAI
 
-ИИ-генератор сайтов. Репозиторий для бэкенд-разработчиков.
+FastAI — это ИИ-генератор сайтов. Он создаёт HTML-код сайта по текстовому описанию пользователя. Сгенерированные страницы можно просматривать и скачивать, а также получать их скриншоты для предварительного просмотра.
+
+Для генерации HTML используется модель DeepSeek через API-сервис VseGPT. Для поиска изображений используется Unsplash. Готовые HTML-страницы и скриншоты сохраняются в S3-совместимом хранилище, а для создания скриншотов используется Gotenberg.
 
 Инструкции для тех, кто вносит изменения в код (линтеры, форматирование, коммиты, схемы приложения), собраны в документе [CONTRIBUTING.md](./CONTRIBUTING.md).
 
@@ -138,4 +140,3 @@ S3__MAX_CONNECTIONS=10
 - **DeepSeek:** [документация и цены API](https://api-docs.deepseek.com/quick_start/pricing).
 - **VseGPT** (альтернатива): ключ на [странице API](https://vsegpt.ru/User/API), `DEEPSEEK__BASE_URL=https://api.vsegpt.ru/v1`, `DEEPSEEK__MODEL=deepseek/deepseek-chat`, баланс пополняется [здесь](https://vsegpt.ru/User/Money).
 - **Unsplash:** [регистрация разработчика](https://unsplash.com/documentation#creating-a-developer-account), затем [создайте приложение](https://unsplash.com/oauth/applications) и скопируйте `Access Key`.
-

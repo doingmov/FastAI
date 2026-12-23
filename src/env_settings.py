@@ -1,6 +1,13 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, SecretStr
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    SecretStr,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,9 +15,9 @@ class DeepSeekSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: SecretStr
-    max_connections: PositiveInt | None = None
-    timeout: PositiveInt | None = None
-    base_url: str = "https://api.deepseek.com/v1"
+    max_connections: PositiveInt = 10
+    timeout: PositiveInt = 60
+    base_url: AnyHttpUrl = "https://api.deepseek.com/v1"
     model: str = "deepseek-chat"
 
 
@@ -18,14 +25,14 @@ class UnsplashSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: SecretStr
-    max_connections: PositiveInt | None = None
-    timeout: PositiveInt | None = None
+    max_connections: PositiveInt = 10
+    timeout: PositiveInt = 20
 
 
 class S3Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    endpoint_url: str
+    endpoint_url: AnyHttpUrl
     aws_access_key: SecretStr
     aws_secret_key: SecretStr
     bucket_name: str
@@ -38,9 +45,10 @@ class S3Settings(BaseModel):
 class GotenbergSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    base_url: str
+    base_url: AnyHttpUrl
     max_connections: PositiveInt = 5
     timeout: PositiveInt = 10
+    read_timeout: PositiveInt = 30
     width: PositiveInt = 1000
     format: Literal["jpeg", "png", "webp"] = "png"
     wait_delay: PositiveInt = 8
@@ -64,7 +72,3 @@ class Settings(BaseSettings):
 
 def get_settings() -> Settings:
     return Settings()
-
-
-if __name__ == "__main__":
-    print(get_settings().model_dump_json(indent=2))

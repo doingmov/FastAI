@@ -1,5 +1,4 @@
 import logging
-import math
 from collections.abc import AsyncIterator
 from functools import partial
 from typing import Any
@@ -35,42 +34,32 @@ def is_timeout_error(error: BaseException | None) -> bool:
     return False
 
 
-class ChunkPublisher:
-    def __init__(self, sender: MemoryObjectSendStream[StreamItem]) -> None:
-        self._sender = sender
-        self._client_connected = True
+async def send_chunk(
+    sender: MemoryObjectSendStream[StreamItem],
+    item: StreamItem,
+) -> bool:
+    try:
+        await sender.send(item)
+    except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+        return False
 
-    def publish(self, item: StreamItem) -> None:
-        if not self._client_connected:
-            return
-        try:
-            self._sender.send_nowait(item)
-        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
-            self._client_connected = False
-            logger.info("Клиент отключился, генерация продолжается")
-
-
-def echo(text: str, *, debug: bool) -> None:
-    if debug:
-        print(text, end="", flush=True)
+    return True
 
 
 async def generate_html(
     prompt: str,
-    publisher: ChunkPublisher,
-    *,
-    debug: bool,
+    sender: MemoryObjectSendStream[StreamItem],
 ) -> str:
     generator = AsyncPageGenerator()
 
-    async for token in generator.search_images(prompt):
-        echo(token, debug=debug)
+    async for _ in generator.search_images(prompt):
+        pass
+
+    client_connected = True
 
     async for chunk in generator.generate_html(prompt):
-        echo(chunk, debug=debug)
-        publisher.publish(chunk)
-
-    echo("\n", debug=debug)
+        if client_connected:
+            client_connected = await send_chunk(sender, chunk)
 
     html_code = generator.html_page.html_code
 
@@ -109,21 +98,14 @@ async def run_generation(  # noqa: PLR0913
     prompt: str,
     sender: MemoryObjectSendStream[StreamItem],
     *,
-    debug: bool,
     s3_client: Any,
     bucket: str,
     gotenberg_client: httpx.AsyncClient,
     gotenberg_settings: GotenbergSettings,
 ) -> None:
-    publisher = ChunkPublisher(sender)
-
     async with sender:
         try:
-            html_code = await generate_html(
-                prompt,
-                publisher,
-                debug=debug,
-            )
+            html_code = await generate_html(prompt, sender)
 
             with anyio.CancelScope(shield=True):
                 await upload_object(
@@ -159,7 +141,8 @@ async def run_generation(  # noqa: PLR0913
             is_timeout = is_timeout_error(error)
             message = "Сервис ИИ не ответил вовремя" if is_timeout else "Не удалось сгенерировать сайт"
 
-            publisher.publish(
+            await send_chunk(
+                sender,
                 SiteGenerationError(
                     message,
                     is_timeout=is_timeout,
@@ -170,54 +153,34 @@ async def run_generation(  # noqa: PLR0913
             logger.info("Генерация сайта завершена успешно")
 
 
-async def receive_first_item(
-    receiver: MemoryObjectReceiveStream[StreamItem],
-) -> str:
-    try:
-        item = await receiver.receive()
-    except anyio.EndOfStream:
-        item = SiteGenerationError(
-            "Генерация завершилась без результата",
-        )
-    except BaseException:
-        receiver.close()
-        raise
-
-    if isinstance(item, Exception):
-        receiver.close()
-        raise item
-
-    return item
-
-
 async def stream_chunks(
     first_chunk: str,
     receiver: MemoryObjectReceiveStream[StreamItem],
 ) -> AsyncIterator[str]:
-    with receiver:
-        item: StreamItem = first_chunk
+    try:
+        yield first_chunk
 
-        while not isinstance(item, Exception):
-            yield item
+        async with receiver:
+            async for item in receiver:
+                if isinstance(item, Exception):
+                    raise item
 
-            try:
-                item = await receiver.receive()
-            except anyio.EndOfStream:
-                return
+                yield item
+    finally:
+        receiver.close()
 
 
 async def start_site_generation(  # noqa: PLR0913
     task_group: TaskGroup,
     prompt: str,
     *,
-    debug: bool,
     s3_client: Any,
     bucket: str,
     gotenberg_client: httpx.AsyncClient,
     gotenberg_settings: GotenbergSettings,
 ) -> AsyncIterator[str]:
     sender, receiver = anyio.create_memory_object_stream[StreamItem](
-        max_buffer_size=math.inf,
+        max_buffer_size=10,
     )
 
     task_group.start_soon(
@@ -225,7 +188,6 @@ async def start_site_generation(  # noqa: PLR0913
             run_generation,
             prompt,
             sender,
-            debug=debug,
             s3_client=s3_client,
             bucket=bucket,
             gotenberg_client=gotenberg_client,
@@ -233,6 +195,19 @@ async def start_site_generation(  # noqa: PLR0913
         ),
     )
 
-    first_chunk = await receive_first_item(receiver)
+    try:
+        first_item = await receiver.receive()
+    except anyio.EndOfStream:
+        receiver.close()
+        raise SiteGenerationError(
+            "Генерация завершилась без результата",
+        ) from None
+    except BaseException:
+        receiver.close()
+        raise
 
-    return stream_chunks(first_chunk, receiver)
+    if isinstance(first_item, Exception):
+        receiver.close()
+        raise first_item
+
+    return stream_chunks(first_item, receiver)
