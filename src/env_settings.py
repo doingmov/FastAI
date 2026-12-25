@@ -4,7 +4,6 @@ from pydantic import (
     AnyHttpUrl,
     BaseModel,
     ConfigDict,
-    Field,
     PositiveInt,
     SecretStr,
 )
@@ -67,7 +66,7 @@ class Settings(BaseSettings):
     deepseek: DeepSeekSettings
     unsplash: UnsplashSettings
     s3: S3Settings
-    gotenberg: GotenbergSettings = Field(default_factory=GotenbergSettings)
+    gotenberg: GotenbergSettings
 
 
 def get_settings() -> Settings:
