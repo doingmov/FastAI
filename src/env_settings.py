@@ -37,9 +37,9 @@ class S3Settings(BaseModel):
     aws_secret_key: SecretStr
     bucket_name: str
     region_name: str = "us-east-1"
-    connect_timeout: PositiveInt | None = None
-    read_timeout: PositiveInt | None = None
-    max_connections: PositiveInt | None = None
+    connect_timeout: PositiveInt = 5
+    read_timeout: PositiveInt = 30
+    max_connections: PositiveInt = 10
 
 
 class GotenbergSettings(BaseModel):
