@@ -62,7 +62,6 @@ class Settings(BaseSettings):
         extra="forbid",
     )
 
-    debug: bool = False
     deepseek: DeepSeekSettings
     unsplash: UnsplashSettings
     s3: S3Settings

@@ -89,7 +89,6 @@ $ cp example.env .env
 
 | Переменная | Назначение | Обязательная | По умолчанию |
 |---|---|---|---|
-| `DEBUG` | Режим отладки: ответ нейросети дублируется в терминал | нет | `false` |
 | `DEEPSEEK__API_KEY` | Токен API DeepSeek или совместимого сервиса | да | нет |
 | `DEEPSEEK__BASE_URL` | Адрес API | нет | `https://api.deepseek.com/v1` |
 | `DEEPSEEK__MODEL` | Модель | нет | `deepseek-chat` |
