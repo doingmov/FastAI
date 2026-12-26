@@ -11,7 +11,7 @@ from api_schemas import (
     SitesList,
     UserProfile,
 )
-from env_settings import Settings
+from env_settings import S3Settings
 from s3_storage import HTML_KEY, get_public_url, get_screenshot_key
 from site_generation import SiteGenerationError, start_site_generation
 
@@ -22,9 +22,11 @@ class StreamingTextResponse(StreamingResponse):
     media_type = "text/plain"
 
 
-def build_mock_site(settings: Settings) -> Site:
-    s3_settings = settings.s3
-    screenshot_key = get_screenshot_key(settings.gotenberg.format)
+def build_mock_site(
+    s3_settings: S3Settings,
+    screenshot_format: str,
+) -> Site:
+    screenshot_key = get_screenshot_key(screenshot_format)
 
     return Site(
         id=1,
